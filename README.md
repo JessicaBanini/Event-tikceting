@@ -48,7 +48,7 @@ Status codes: `200` read ok, `201` created, `400` malformed request,
 GSI `ticketId-index` (partition key `ticketId`) for gate check-in.
 
 Using `email` as the sort key means DynamoDB itself enforces "one
-registration per person per event" — no application-level duplicate
+registration per person per event" no application-level duplicate
 checking needed. `registeredCount` is stored on the event row rather than
 counted from registration rows, because counting-then-writing is not
 atomic and would allow two simultaneous registrations to both see 59 and
