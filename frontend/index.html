@@ -1,0 +1,210 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Event Registration &amp; Ticketing System</title>
+<style>
+  :root {
+    --ink: #101828;
+    --muted: #667085;
+    --line: #e4e7ec;
+    --brand: #f36f21;
+    --brand-dark: #d95c12;
+    --ok: #067647;
+    --warn: #b54708;
+    --bad: #b42318;
+    --bg: #f7f8fa;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--ink);
+    font: 16px/1.55 -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  }
+  .wrap { max-width: 940px; margin: 0 auto; padding: 40px 20px 64px; }
+  h1 { font-size: 28px; margin: 0 0 4px; letter-spacing: -0.02em; }
+  .sub { color: var(--muted); margin: 0 0 32px; }
+  .grid { display: grid; gap: 24px; grid-template-columns: 1fr; }
+  @media (min-width: 820px) { .grid { grid-template-columns: 380px 1fr; } }
+  .card {
+    background: #fff; border: 1px solid var(--line); border-radius: 12px;
+    padding: 24px; box-shadow: 0 1px 2px rgba(16,24,40,.05);
+  }
+  h2 { font-size: 15px; text-transform: uppercase; letter-spacing: .06em;
+       color: var(--muted); margin: 0 0 18px; }
+  label { display: block; font-size: 14px; font-weight: 600; margin: 0 0 6px; }
+  input, select {
+    width: 100%; padding: 11px 12px; margin-bottom: 16px;
+    border: 1px solid var(--line); border-radius: 8px; font-size: 15px;
+    font-family: inherit; background: #fff;
+  }
+  input:focus, select:focus { outline: 2px solid var(--brand); border-color: var(--brand); }
+  button {
+    width: 100%; padding: 12px; border: 0; border-radius: 8px; cursor: pointer;
+    background: var(--brand); color: #fff; font-size: 15px; font-weight: 600;
+    font-family: inherit;
+  }
+  button:hover { background: var(--brand-dark); }
+  button:disabled { opacity: .6; cursor: not-allowed; }
+  .event {
+    display: flex; justify-content: space-between; align-items: center;
+    gap: 12px; padding: 14px 0; border-bottom: 1px solid var(--line);
+  }
+  .event:last-child { border-bottom: 0; }
+  .event .name { font-weight: 600; }
+  .event .meta { color: var(--muted); font-size: 14px; }
+  .pill {
+    font-size: 12px; font-weight: 700; padding: 4px 10px; border-radius: 999px;
+    white-space: nowrap;
+  }
+  .Available { background: #ecfdf3; color: var(--ok); }
+  .Limited   { background: #fffaeb; color: var(--warn); }
+  .Sold      { background: #fef3f2; color: var(--bad); }
+  .msg { padding: 12px 14px; border-radius: 8px; font-size: 14px; margin-bottom: 16px; }
+  .msg.ok  { background: #ecfdf3; color: var(--ok); }
+  .msg.err { background: #fef3f2; color: var(--bad); }
+  .ticket {
+    font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+    font-size: 18px; font-weight: 700; letter-spacing: .05em;
+  }
+  .empty { color: var(--muted); font-size: 14px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>Event Registration &amp; Ticketing System</h1>
+  <p class="sub">Pick an event, register, and receive your ticket instantly.</p>
+
+  <div class="grid">
+    <!-- ---------- Registration form ---------- -->
+    <div class="card">
+      <h2>Register</h2>
+      <div id="message"></div>
+
+      <label for="eventSelect">Event name</label>
+      <select id="eventSelect"></select>
+
+      <label for="fullName">Full name</label>
+      <input id="fullName" type="text" placeholder="Ama Mensah" autocomplete="name">
+
+      <label for="email">Email address</label>
+      <input id="email" type="email" placeholder="participant@email.com" autocomplete="email">
+
+      <label for="phone">Phone (optional)</label>
+      <input id="phone" type="tel" placeholder="+233 20 000 0000" autocomplete="tel">
+
+      <button id="submitBtn" type="button">Register &rarr;</button>
+    </div>
+
+    <!-- ---------- Event list ---------- -->
+    <div class="card">
+      <h2>Available events</h2>
+      <div id="eventList"><p class="empty">Loading events&hellip;</p></div>
+    </div>
+  </div>
+</div>
+
+<script>
+// Paste the ApiUrl that `sam deploy` printed in the Outputs table.
+const API_URL = "https://REPLACE-ME.execute-api.eu-west-1.amazonaws.com/dev";
+
+const $ = (id) => document.getElementById(id);
+
+function showMessage(text, kind) {
+  $("message").innerHTML = '<div class="msg ' + kind + '">' + text + "</div>";
+}
+
+function formatDate(iso) {
+  const d = new Date(iso);
+  if (isNaN(d)) return iso;
+  return d.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
+}
+
+async function loadEvents() {
+  try {
+    const res = await fetch(API_URL + "/events");
+    if (!res.ok) throw new Error("HTTP " + res.status);
+    const data = await res.json();
+    renderEvents(data.events || []);
+  } catch (err) {
+    $("eventList").innerHTML =
+      '<p class="empty">Could not load events. Check API_URL and CORS.</p>';
+    console.error(err);
+  }
+}
+
+function renderEvents(events) {
+  const list = $("eventList");
+  const select = $("eventSelect");
+
+  if (events.length === 0) {
+    list.innerHTML = '<p class="empty">No events yet. Create one with POST /events.</p>';
+    select.innerHTML = "<option value=''>No events available</option>";
+    return;
+  }
+
+  list.innerHTML = events.map(function (e) {
+    const cls = e.availability === "Sold out" ? "Sold" : e.availability;
+    return '<div class="event">' +
+             '<div>' +
+               '<div class="name">' + e.name + '</div>' +
+               '<div class="meta">' + formatDate(e.date) + " &middot; " + e.venue +
+                 " &middot; " + e.seatsLeft + " seats left</div>" +
+             '</div>' +
+             '<span class="pill ' + cls + '">' + e.availability + '</span>' +
+           '</div>';
+  }).join("");
+
+  select.innerHTML = events.map(function (e) {
+    const full = e.seatsLeft === 0;
+    return '<option value="' + e.eventId + '"' + (full ? " disabled" : "") + '>' +
+      e.name + (full ? " (sold out)" : "") + "</option>";
+  }).join("");
+}
+
+async function register() {
+  const eventId = $("eventSelect").value;
+  const fullName = $("fullName").value.trim();
+  const email = $("email").value.trim();
+  const phone = $("phone").value.trim();
+
+  if (!eventId) return showMessage("Please choose an event.", "err");
+  if (!fullName) return showMessage("Please enter your full name.", "err");
+  if (!email) return showMessage("Please enter your email address.", "err");
+
+  const btn = $("submitBtn");
+  btn.disabled = true;
+  btn.textContent = "Registering…";
+
+  try {
+    const res = await fetch(API_URL + "/events/" + eventId + "/registrations", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ fullName: fullName, email: email, phone: phone })
+    });
+    const data = await res.json();
+
+    if (res.ok) {
+      showMessage("You are registered. Your ticket: " +
+        '<span class="ticket">' + data.ticketId + "</span>", "ok");
+      $("fullName").value = "";
+      $("email").value = "";
+      $("phone").value = "";
+      loadEvents();
+    } else {
+      showMessage(data.message || "Registration failed.", "err");
+    }
+  } catch (err) {
+    showMessage("Network error. Is the API reachable?", "err");
+    console.error(err);
+  } finally {
+    btn.disabled = false;
+    btn.innerHTML = "Register &rarr;";
+  }
+}
+
+$("submitBtn").addEventListener("click", register);
+loadEvents();
+</script>
+</body>
+</html>

@@ -1,0 +1,7 @@
+{
+  "httpMethod": "POST",
+  "path": "/events",
+  "pathParameters": null,
+  "queryStringParameters": null,
+  "body": "{\"name\":\"AWS Workshop Accra 2026\",\"date\":\"2026-05-15\",\"venue\":\"Accra Digital Centre\",\"capacity\":60}"
+}

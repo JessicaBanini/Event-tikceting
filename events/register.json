@@ -1,0 +1,7 @@
+{
+  "httpMethod": "POST",
+  "path": "/events/REPLACE-EVENT-ID/registrations",
+  "pathParameters": { "eventId": "REPLACE-EVENT-ID" },
+  "queryStringParameters": null,
+  "body": "{\"fullName\":\"Ama Mensah\",\"email\":\"ama@example.com\",\"phone\":\"+233200000000\"}"
+}

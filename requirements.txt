@@ -1,0 +1,2 @@
+# boto3 is already present in the Lambda Python runtime, so this file stays
+# empty unless you add a third-party library.

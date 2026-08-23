@@ -1,0 +1,268 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Transform: AWS::Serverless-2016-10-31
+Description: Serverless Event Registration & Ticketing System (API Gateway + Lambda + DynamoDB)
+
+Parameters:
+  Stage:
+    Type: String
+    Default: dev
+    AllowedValues: [dev, prod]
+    Description: Which environment this stack represents.
+  NotificationEmail:
+    Type: String
+    Default: ""
+    Description: Email address that receives confirmations and alarms. Leave blank to skip.
+
+Conditions:
+  HasEmail: !Not [!Equals [!Ref NotificationEmail, ""]]
+
+# Settings applied to every function so we do not repeat ourselves.
+Globals:
+  Function:
+    Runtime: python3.12
+    CodeUri: src/
+    Timeout: 10
+    MemorySize: 256
+    Architectures: [arm64]     # cheaper and faster than x86_64
+    Tracing: Active            # X-Ray tracing
+    Environment:
+      Variables:
+        EVENTS_TABLE: !Ref EventsTable
+        REGISTRATIONS_TABLE: !Ref RegistrationsTable
+        SNS_TOPIC_ARN: !Ref ConfirmationTopic
+        LOG_LEVEL: INFO
+    Tags:
+      Project: event-ticketing
+      Stage: !Ref Stage
+
+Resources:
+  # -------------------------------------------------------------------------
+  # API Gateway - the front door
+  # -------------------------------------------------------------------------
+  TicketingApi:
+    Type: AWS::Serverless::Api
+    Properties:
+      Name: !Ref AWS::StackName
+      StageName: !Ref Stage
+      Cors:
+        AllowMethods: "'GET,POST,OPTIONS'"
+        AllowHeaders: "'Content-Type'"
+        AllowOrigin: "'*'"
+      TracingEnabled: true
+      MethodSettings:
+        - ResourcePath: "/*"
+          HttpMethod: "*"
+          ThrottlingBurstLimit: 50   # protects the free tier from abuse
+          ThrottlingRateLimit: 20
+
+  # -------------------------------------------------------------------------
+  # DynamoDB - the database
+  # -------------------------------------------------------------------------
+  EventsTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: !Sub "${AWS::StackName}-events"
+      BillingMode: PAY_PER_REQUEST   # no idle cost, free tier friendly
+      AttributeDefinitions:
+        - AttributeName: eventId
+          AttributeType: S
+      KeySchema:
+        - AttributeName: eventId
+          KeyType: HASH
+      PointInTimeRecoverySpecification:
+        PointInTimeRecoveryEnabled: true
+
+  RegistrationsTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: !Sub "${AWS::StackName}-registrations"
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: eventId
+          AttributeType: S
+        - AttributeName: email
+          AttributeType: S
+        - AttributeName: ticketId
+          AttributeType: S
+      KeySchema:
+        - AttributeName: eventId    # partition key: group by event
+          KeyType: HASH
+        - AttributeName: email      # sort key: one row per person per event
+          KeyType: RANGE
+      GlobalSecondaryIndexes:
+        - IndexName: ticketId-index   # lets us look a ticket up at the gate
+          KeySchema:
+            - AttributeName: ticketId
+              KeyType: HASH
+          Projection:
+            ProjectionType: ALL
+      PointInTimeRecoverySpecification:
+        PointInTimeRecoveryEnabled: true
+
+  # -------------------------------------------------------------------------
+  # SNS - confirmation emails
+  # -------------------------------------------------------------------------
+  ConfirmationTopic:
+    Type: AWS::SNS::Topic
+    Properties:
+      TopicName: !Sub "${AWS::StackName}-confirmations"
+      DisplayName: Ticket Confirmations
+
+  ConfirmationSubscription:
+    Type: AWS::SNS::Subscription
+    Condition: HasEmail
+    Properties:
+      TopicArn: !Ref ConfirmationTopic
+      Protocol: email
+      Endpoint: !Ref NotificationEmail
+
+  # -------------------------------------------------------------------------
+  # Lambda functions - one per endpoint
+  # -------------------------------------------------------------------------
+  CreateEventFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      Handler: handlers.create_event
+      Policies:
+        - DynamoDBWritePolicy:
+            TableName: !Ref EventsTable
+      Events:
+        Api:
+          Type: Api
+          Properties:
+            RestApiId: !Ref TicketingApi
+            Path: /events
+            Method: POST
+
+  ListEventsFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      Handler: handlers.list_events
+      Policies:
+        - DynamoDBReadPolicy:
+            TableName: !Ref EventsTable
+      Events:
+        Api:
+          Type: Api
+          Properties:
+            RestApiId: !Ref TicketingApi
+            Path: /events
+            Method: GET
+
+  GetEventFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      Handler: handlers.get_event
+      Policies:
+        - DynamoDBReadPolicy:
+            TableName: !Ref EventsTable
+      Events:
+        Api:
+          Type: Api
+          Properties:
+            RestApiId: !Ref TicketingApi
+            Path: /events/{eventId}
+            Method: GET
+
+  RegisterFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      Handler: handlers.register
+      Policies:
+        - DynamoDBCrudPolicy:
+            TableName: !Ref EventsTable
+        - DynamoDBCrudPolicy:
+            TableName: !Ref RegistrationsTable
+        - SNSPublishMessagePolicy:
+            TopicName: !GetAtt ConfirmationTopic.TopicName
+      Events:
+        Api:
+          Type: Api
+          Properties:
+            RestApiId: !Ref TicketingApi
+            Path: /events/{eventId}/registrations
+            Method: POST
+
+  ListRegistrationsFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      Handler: handlers.list_registrations
+      Policies:
+        - DynamoDBReadPolicy:
+            TableName: !Ref RegistrationsTable
+      Events:
+        Api:
+          Type: Api
+          Properties:
+            RestApiId: !Ref TicketingApi
+            Path: /events/{eventId}/registrations
+            Method: GET
+
+  GetTicketFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      Handler: handlers.get_ticket
+      Policies:
+        - DynamoDBReadPolicy:
+            TableName: !Ref RegistrationsTable
+      Events:
+        Api:
+          Type: Api
+          Properties:
+            RestApiId: !Ref TicketingApi
+            Path: /tickets/{ticketId}
+            Method: GET
+
+  # -------------------------------------------------------------------------
+  # CloudWatch - alarms
+  # -------------------------------------------------------------------------
+  RegisterErrorsAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub "${AWS::StackName}-register-errors"
+      AlarmDescription: The registration endpoint failed more than twice in 5 minutes.
+      Namespace: AWS/Lambda
+      MetricName: Errors
+      Dimensions:
+        - Name: FunctionName
+          Value: !Ref RegisterFunction
+      Statistic: Sum
+      Period: 300
+      EvaluationPeriods: 1
+      Threshold: 2
+      ComparisonOperator: GreaterThanThreshold
+      TreatMissingData: notBreaching
+      AlarmActions:
+        - !Ref ConfirmationTopic
+
+  ApiLatencyAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub "${AWS::StackName}-api-latency"
+      AlarmDescription: API responses are slower than 3 seconds on average.
+      Namespace: AWS/ApiGateway
+      MetricName: Latency
+      Dimensions:
+        - Name: ApiName
+          Value: !Ref AWS::StackName
+      Statistic: Average
+      Period: 300
+      EvaluationPeriods: 2
+      Threshold: 3000
+      ComparisonOperator: GreaterThanThreshold
+      TreatMissingData: notBreaching
+      AlarmActions:
+        - !Ref ConfirmationTopic
+
+Outputs:
+  ApiUrl:
+    Description: Base URL of the deployed API
+    Value: !Sub "https://${TicketingApi}.execute-api.${AWS::Region}.amazonaws.com/${Stage}"
+    Export:
+      Name: !Sub "${AWS::StackName}-ApiUrl"
+  EventsTableName:
+    Value: !Ref EventsTable
+  RegistrationsTableName:
+    Value: !Ref RegistrationsTable
+  ConfirmationTopicArn:
+    Value: !Ref ConfirmationTopic
