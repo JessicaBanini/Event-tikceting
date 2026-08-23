@@ -13,7 +13,9 @@ if [ -z "$API_URL" ]; then
   exit 1
 fi
 
-json_get() { python3 -c "import sys,json; print(json.load(sys.stdin)$1)"; }
+PYTHON_BIN=python
+python3 --version >/dev/null 2>&1 && PYTHON_BIN=python3
+json_get() { "$PYTHON_BIN" -c "import sys,json; print(json.load(sys.stdin)$1)"; }
 
 echo "== 1. Create an event =="
 EVENT=$(curl -s -X POST "$API_URL/events" -H "Content-Type: application/json" \
