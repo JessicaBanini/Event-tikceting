@@ -12,7 +12,10 @@
           "token.actions.githubusercontent.com:aud": "sts.amazonaws.com"
         },
         "StringLike": {
-          "token.actions.githubusercontent.com:sub": "repo:JessicaBanini/Event-tikceting:*"
+          "token.actions.githubusercontent.com:sub": [
+            "repo:JessicaBanini/Event-tikceting:*",
+            "repo:JessicaBanini@146963263/Event-tikceting@1344291158:*"
+          ]
         }
       }
     }
