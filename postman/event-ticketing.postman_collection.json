@@ -1,0 +1,148 @@
+{
+  "info": {
+    "name": "Event Registration & Ticketing System",
+    "description": "All 6 endpoints of the serverless event ticketing API, deployed on AWS Lambda + API Gateway + DynamoDB. Requests are chained: Create Event and Register auto-save {{eventId}} / {{ticketId}} into collection variables via a test script, so you can run the folder top-to-bottom with no manual copy-pasting.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    { "key": "apiUrl", "value": "https://s1q5onqa82.execute-api.eu-west-1.amazonaws.com/dev" },
+    { "key": "eventId", "value": "" },
+    { "key": "ticketId", "value": "" }
+  ],
+  "item": [
+    {
+      "name": "1. Create Event",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "if (pm.response.code === 201) {",
+              "  const body = pm.response.json();",
+              "  pm.collectionVariables.set('eventId', body.eventId);",
+              "  console.log('Saved eventId ->', body.eventId);",
+              "}"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"name\": \"AWS Workshop Accra 2026\",\n  \"date\": \"2026-05-15\",\n  \"venue\": \"Accra Digital Centre\",\n  \"capacity\": 60\n}"
+        },
+        "url": { "raw": "{{apiUrl}}/events", "host": ["{{apiUrl}}"], "path": ["events"] },
+        "description": "201 Created. Saves the new eventId into {{eventId}} for the requests below."
+      }
+    },
+    {
+      "name": "2. List Events",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": { "raw": "{{apiUrl}}/events", "host": ["{{apiUrl}}"], "path": ["events"] },
+        "description": "200 OK. Every event with seatsLeft and an Available / Limited / Sold out label."
+      }
+    },
+    {
+      "name": "3. Get Event",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": { "raw": "{{apiUrl}}/events/{{eventId}}", "host": ["{{apiUrl}}"], "path": ["events", "{{eventId}}"] },
+        "description": "200 OK for a real eventId, 404 for an unknown one."
+      }
+    },
+    {
+      "name": "4. Register",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "if (pm.response.code === 201) {",
+              "  const body = pm.response.json();",
+              "  pm.collectionVariables.set('ticketId', body.ticketId);",
+              "  console.log('Saved ticketId ->', body.ticketId);",
+              "}"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"fullName\": \"Ama Mensah\",\n  \"email\": \"ama@example.com\",\n  \"phone\": \"+233200000000\"\n}"
+        },
+        "url": { "raw": "{{apiUrl}}/events/{{eventId}}/registrations", "host": ["{{apiUrl}}"], "path": ["events", "{{eventId}}", "registrations"] },
+        "description": "201 Created + a ticket. Run again with the same email to see the 409 duplicate rule."
+      }
+    },
+    {
+      "name": "5. List Registrations",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": { "raw": "{{apiUrl}}/events/{{eventId}}/registrations", "host": ["{{apiUrl}}"], "path": ["events", "{{eventId}}", "registrations"] },
+        "description": "200 OK. Organiser view of everyone registered for this event."
+      }
+    },
+    {
+      "name": "6. Get Ticket",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": { "raw": "{{apiUrl}}/tickets/{{ticketId}}", "host": ["{{apiUrl}}"], "path": ["tickets", "{{ticketId}}"] },
+        "description": "200 OK + valid:true for gate check-in. 404 + valid:false for an unknown ticket."
+      }
+    },
+    {
+      "name": "Error cases",
+      "item": [
+        {
+          "name": "400 - Missing fields",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{}" },
+            "url": { "raw": "{{apiUrl}}/events", "host": ["{{apiUrl}}"], "path": ["events"] }
+          }
+        },
+        {
+          "name": "400 - Malformed email",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\n  \"fullName\": \"X\",\n  \"email\": \"not-an-email\"\n}" },
+            "url": { "raw": "{{apiUrl}}/events/{{eventId}}/registrations", "host": ["{{apiUrl}}"], "path": ["events", "{{eventId}}", "registrations"] }
+          }
+        },
+        {
+          "name": "404 - Unknown event",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\n  \"fullName\": \"X\",\n  \"email\": \"x@example.com\"\n}" },
+            "url": { "raw": "{{apiUrl}}/events/does-not-exist/registrations", "host": ["{{apiUrl}}"], "path": ["events", "does-not-exist", "registrations"] }
+          }
+        },
+        {
+          "name": "409 - Duplicate email",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\n  \"fullName\": \"Ama Mensah\",\n  \"email\": \"ama@example.com\"\n}" },
+            "url": { "raw": "{{apiUrl}}/events/{{eventId}}/registrations", "host": ["{{apiUrl}}"], "path": ["events", "{{eventId}}", "registrations"] },
+            "description": "Run request 4 first with this same email, then run this again to see the 409."
+          }
+        }
+      ]
+    }
+  ]
+}
